@@ -322,20 +322,18 @@ function opslaan(data) {
         window["huiswerk_" + n] = huiswerk;
         window["hw_" + n] = true;
 
-        // Prepare Todoist task
+      // Prepare Todoist task
 
-        if (vak && isoDate) {
-           homeworkTasks.push({
-    magisterId: String(les.Id),
+if (vak && isoDate) {
+    homeworkTasks.push({
+        magisterId: String(les.Id),
 
-    content: vak,
-    description: huiswerk,
-    date: dueDateTime,
-    section: getSectionNameForSubject(vak)
-});
-            });
-        }
-    }
+        content: vak,
+        description: huiswerk,
+        date: dueDateTime,
+        section: getSectionNameForSubject(vak)
+    });
+}
 
     // Remove old variables
 
