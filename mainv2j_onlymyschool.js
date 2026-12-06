@@ -593,27 +593,40 @@ function cacheMagisterAppointments(data, sourceUrl) {
 
 function todoistTaskMatchesHomework(task, item) {
 
+    // Subject must match
     if (
-        normalizeName(task.content) !== normalizeName(item.content) ||
-        String(task.description || "") !== String(item.description || "")
+        normalizeName(task.content) !== normalizeName(item.content)
     ) {
         return false;
     }
 
-    const taskDue = task.due?.datetime || task.due?.date;
+    if (!task.due) return false;
 
-    if (!taskDue) return false;
+    // Compare exact lesson start time, allowing 1 minute tolerance
+    if (task.due.datetime) {
 
-    if (task.due?.datetime) {
+        const taskTime = new Date(task.due.datetime).getTime();
+        const magisterTime = new Date(item.date).getTime();
+
         return (
-            new Date(taskDue).getTime() ===
-            new Date(item.date).getTime()
+            Number.isFinite(taskTime) &&
+            Number.isFinite(magisterTime) &&
+            Math.abs(taskTime - magisterTime) < 60000
         );
     }
 
-    return task.due.date === String(item.date).slice(0, 10);
-}
+    // Handle date-only deadlines
+    if (task.due.date) {
 
+        const magisterDate = isoDatumAmsterdam(
+            new Date(item.date)
+        );
+
+        return task.due.date === magisterDate;
+    }
+
+    return false;
+}
 
     // ==========================================
     // TODOIST SYNCHRONIZATION
@@ -655,11 +668,35 @@ function todoistTaskMatchesHomework(task, item) {
 
     for (const item of items) {
 
-        // Find an exact matching task
+        // Check whether this Magister assignment is already linked
 
-        const matches = existing.filter(task =>
-            todoistTaskMatchesHomework(task, item)
-        );
+const mappedTodoistId = getTodoistIdForMagister(
+    item.magisterId
+);
+
+if (
+    mappedTodoistId &&
+    existing.some(task =>
+        String(task.id) === String(mappedTodoistId)
+    )
+) {
+
+    skipped++;
+
+    console.log(
+        "Todoist: Already linked:",
+        item.content,
+        item.magisterId
+    );
+
+    continue;
+}
+
+// Find an existing matching task
+
+const matches = existing.filter(task =>
+    todoistTaskMatchesHomework(task, item)
+);
 
         if (matches.length > 0) {
 
