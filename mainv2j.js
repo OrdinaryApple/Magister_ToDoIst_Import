@@ -1,7 +1,7 @@
 
 // ==UserScript==
 // @name         Magister -> Todoist
-// @version      1.3
+// @version      1.4
 // @description  Automatically synchronizes Magister homework with Todoist
 // @match        *.magister.net/*
 // @run-at       document-start
@@ -16,13 +16,158 @@
     // CONFIGURATION
     // ==========================================
 
-    const TODOIST_TOKEN = "5a5fbf12fae119bfb6eaab80d0a39203903d3ebd";
+    const TODOIST_TOKEN = "PASTE_YOUR_NEW_API_TOKEN_HERE";
 
     const TODOIST_API = "https://api.todoist.com/api/v1";
 
     const TODOIST_PROJECT_NAME = "Persoonlijk";
-    const TODOIST_SECTION_NAME = "huiswerk";
     const TODOIST_LABEL_NAME = "huiswerk";
+
+    // Magister subject -> Todoist section
+
+    const SUBJECT_SECTIONS = {
+        "Engels": "Engels",
+        "Wiskunde B": "Wiskunde B",
+        "Bedrijfseconomie": "Bedrijfseconomie",
+        "Natuurkunde": "Natuurkunde",
+        "Wiskunde D": "Wiskunde D",
+        "Duits": "Duits",
+        "Nederlands": "Nederlands",
+        "Scheikunde": "Scheikunde",
+        "Maatschappijleer": "Maatschappijleer",
+        "CKV": "CKV"
+    };
+
+    const DEFAULT_SECTION = "Overig";
+
+
+    // ==========================================
+    // GENERAL HELPERS
+    // ==========================================
+
+    function normalizeName(name) {
+        return String(name || "")
+            .trim()
+            .toLocaleLowerCase("nl-NL");
+    }
+
+
+    function getSectionNameForSubject(subject) {
+        const subjects = String(subject || "")
+            .split(",")
+            .map(name => name.trim())
+            .filter(Boolean);
+
+        if (!subjects.length) return DEFAULT_SECTION;
+
+        const sections = subjects.map(name => {
+            const match = Object.keys(SUBJECT_SECTIONS).find(
+                key => normalizeName(key) === normalizeName(name)
+            );
+
+            return match
+                ? SUBJECT_SECTIONS[match]
+                : DEFAULT_SECTION;
+        });
+
+        // If a lesson has multiple subjects assigned to
+        // different sections, put it in Overig.
+
+        return sections.every(section => section === sections[0])
+            ? sections[0]
+            : DEFAULT_SECTION;
+    }
+
+
+    // ==========================================
+    // HTML TO TEXT
+    // ==========================================
+
+    function htmlToText(html) {
+        const doc = new DOMParser().parseFromString(
+            String(html || ""),
+            "text/html"
+        );
+
+        const blockTags = new Set([
+            "ADDRESS",
+            "ARTICLE",
+            "ASIDE",
+            "BLOCKQUOTE",
+            "DIV",
+            "DL",
+            "FIELDSET",
+            "FIGCAPTION",
+            "FIGURE",
+            "FOOTER",
+            "FORM",
+            "H1",
+            "H2",
+            "H3",
+            "H4",
+            "H5",
+            "H6",
+            "HEADER",
+            "HR",
+            "MAIN",
+            "OL",
+            "P",
+            "PRE",
+            "SECTION",
+            "TABLE",
+            "TR",
+            "UL"
+        ]);
+
+        function convert(node) {
+
+            // Text node
+            if (node.nodeType === 3) {
+                return node.nodeValue || "";
+            }
+
+            // Ignore non-element nodes
+            if (node.nodeType !== 1) {
+                return "";
+            }
+
+            const tag = node.tagName;
+
+            // Explicit line break
+            if (tag === "BR") {
+                return "\n";
+            }
+
+            // Convert children
+            const children = Array.from(node.childNodes)
+                .map(convert)
+                .join("");
+
+            // Preserve list items
+            if (tag === "LI") {
+                return `\n• ${children.trim()}\n`;
+            }
+
+            // Preserve block element boundaries
+            if (blockTags.has(tag)) {
+                return `\n${children}\n`;
+            }
+
+            // Inline elements remain inline
+            return children;
+        }
+
+        return convert(doc.body)
+            .replace(/\u00a0/g, " ")
+            .replace(/\r\n?/g, "\n")
+            .split("\n")
+            .map(line =>
+                line.replace(/[ \t]+/g, " ").trim()
+            )
+            .join("\n")
+            .replace(/\n{3,}/g, "\n\n")
+            .trim();
+    }
 
 
     // ==========================================
@@ -57,7 +202,11 @@
 
         for (const les of data.Items || []) {
 
-            if (!les.Vakken?.length || les.InfoType !== 1 || les.Afgerond !== false) continue;
+            if (
+                !les.Vakken?.length ||
+                les.InfoType !== 1 ||
+                les.Afgerond !== false
+            ) continue;
 
             n++;
 
@@ -69,34 +218,31 @@
             const date = new Date(les.Start);
             const isoDate = isoDatumAmsterdam(date);
 
-            const huiswerk = new DOMParser()
-                .parseFromString(les.Inhoud || "", "text/html")
-                .body.innerText.trim();
+            const huiswerk = htmlToText(les.Inhoud);
 
             // Save original Magister variables
 
             window["vak_" + n] = vak;
 
-            window["datum_" + n] =
-                isoDate
-                    ? date.toLocaleDateString("nl-NL", {
-                        timeZone: "Europe/Amsterdam"
-                    })
-                    : "";
+            window["datum_" + n] = isoDate
+                ? date.toLocaleDateString("nl-NL", {
+                    timeZone: "Europe/Amsterdam"
+                })
+                : "";
 
             window["datumISO_" + n] = isoDate;
             window["huiswerk_" + n] = huiswerk;
-            window["hw_" + n] = les.InfoType === 1;
+            window["hw_" + n] = true;
 
 
             // Prepare Todoist task
 
-            if (les.InfoType === 1 && vak && isoDate) {
-
+            if (vak && isoDate) {
                 homeworkTasks.push({
                     content: vak,
                     description: huiswerk,
-                    date: isoDate
+                    date: isoDate,
+                    section: getSectionNameForSubject(vak)
                 });
             }
         }
@@ -195,15 +341,8 @@
 
 
     // ==========================================
-    // FIND TODOIST PROJECT, SECTION AND LABEL
+    // FIND TODOIST DESTINATION
     // ==========================================
-
-    function normalizeName(name) {
-        return String(name || "")
-            .trim()
-            .toLocaleLowerCase("nl-NL");
-    }
-
 
     async function getTodoistDestination() {
 
@@ -226,40 +365,31 @@
         }
 
 
-        // Find section inside project
+        // Get all sections inside the project
 
         const sections = await getAllTodoistItems("/sections", {
             project_id: project.id
         });
 
-        const section = sections.find(
-            s => normalizeName(s.name) ===
-                 normalizeName(TODOIST_SECTION_NAME)
-        );
+        // Store sections for quick lookup
 
-        if (!section) {
-            throw new Error(
-                `Section "${TODOIST_SECTION_NAME}" not found in "${TODOIST_PROJECT_NAME}".`
-            );
-        }
+        const sectionMap = new Map(
+            sections.map(section => [
+                normalizeName(section.name),
+                section
+            ])
+        );
 
 
         // Find label
 
         const labels = await getAllTodoistItems("/labels");
 
-        // Prefer an exact name match
         let label = labels.find(
-            l => l.name === TODOIST_LABEL_NAME
+            l => normalizeName(l.name) ===
+                 normalizeName(TODOIST_LABEL_NAME)
         );
 
-        // Otherwise accept a case-insensitive match
-        if (!label) {
-            label = labels.find(
-                l => normalizeName(l.name) ===
-                     normalizeName(TODOIST_LABEL_NAME)
-            );
-        }
 
         // Create label if it doesn't exist
 
@@ -279,7 +409,7 @@
 
         return {
             project_id: project.id,
-            section_id: section.id,
+            sections: sectionMap,
             label_name: label.name
         };
     }
@@ -309,7 +439,8 @@
 
         if (!items.length) return;
 
-        // Find project, section and label
+
+        // Find project, sections and label
 
         const destination = await getTodoistDestination();
 
@@ -354,6 +485,24 @@
             }
 
 
+            // Find the correct section for this subject
+
+            const section = destination.sections.get(
+                normalizeName(item.section)
+            );
+
+            if (!section) {
+                skipped++;
+
+                console.error(
+                    `Todoist: Section "${item.section}" not found. Skipping:`,
+                    item.content
+                );
+
+                continue;
+            }
+
+
             // Create new task
 
             const payload = {
@@ -363,7 +512,7 @@
                 due_date: item.date,
 
                 project_id: destination.project_id,
-                section_id: destination.section_id,
+                section_id: section.id,
 
                 labels: [destination.label_name]
             };
@@ -384,6 +533,9 @@
             console.log(
                 "Todoist: Created:",
                 item.content,
+                "| Section:",
+                item.section,
+                "| Date:",
                 item.date
             );
         }
@@ -411,13 +563,14 @@
 
         if (
             !TODOIST_TOKEN ||
-            TODOIST_TOKEN === "PASTE_YOUR_API_TOKEN_HERE"
+            TODOIST_TOKEN === "PASTE_YOUR_NEW_API_TOKEN_HERE"
         ) {
             console.warn("Todoist: API token not configured.");
             return;
         }
 
         const fingerprint = JSON.stringify(items);
+
 
         // Prevent identical requests from running twice
 
