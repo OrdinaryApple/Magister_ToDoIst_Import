@@ -57,7 +57,7 @@
 
         for (const les of data.Items || []) {
 
-            if (!les.Vakken?.length) continue;
+            if (!les.Vakken?.length || les.InfoType !== 1 || les.Afgerond !== false) continue;
 
             n++;
 
