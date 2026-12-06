@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name Magister variabelen
-// @version 1.0
+// @version 1.1
 // @match *.magister.net/*
 // @run-at document-start
 // @sandbox raw
