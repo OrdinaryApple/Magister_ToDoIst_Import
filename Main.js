@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name Magister variabelen
 // @version 1.0
-// @match https://newman.magister.net/*
+// @match *.magister.net/*
 // @run-at document-start
 // @sandbox raw
 // @grant none
