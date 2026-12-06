@@ -1,7 +1,8 @@
 
 // ==UserScript==
 // @name         Magister -> Todoist
-// @version      2.0
+// @version      1.3
+// @description  Automatically synchronizes Magister homework with Todoist
 // @match        *.magister.net/*
 // @run-at       document-start
 // @sandbox      raw
@@ -9,17 +10,19 @@
 // ==/UserScript==
 
 (() => {
+    "use strict";
 
     // ==========================================
     // CONFIGURATION
     // ==========================================
 
-    const TODOIST_TOKEN = "PASTE_YOUR_API_TOKEN_HERE";
-
-    // null = Todoist Inbox
-    const TODOIST_PROJECT_ID = null;
+    const TODOIST_TOKEN = "5a5fbf12fae119bfb6eaab80d0a39203903d3ebd";
 
     const TODOIST_API = "https://api.todoist.com/api/v1";
+
+    const TODOIST_PROJECT_NAME = "Persoonlijk";
+    const TODOIST_SECTION_NAME = "huiswerk";
+    const TODOIST_LABEL_NAME = "huiswerk";
 
 
     // ==========================================
@@ -70,19 +73,26 @@
                 .parseFromString(les.Inhoud || "", "text/html")
                 .body.innerText.trim();
 
+            // Save original Magister variables
+
             window["vak_" + n] = vak;
 
             window["datum_" + n] =
-                date.toLocaleDateString("nl-NL", {
-                    timeZone: "Europe/Amsterdam"
-                });
+                isoDate
+                    ? date.toLocaleDateString("nl-NL", {
+                        timeZone: "Europe/Amsterdam"
+                    })
+                    : "";
 
             window["datumISO_" + n] = isoDate;
             window["huiswerk_" + n] = huiswerk;
             window["hw_" + n] = les.InfoType === 1;
 
+
             // Prepare Todoist task
+
             if (les.InfoType === 1 && vak && isoDate) {
+
                 homeworkTasks.push({
                     content: vak,
                     description: huiswerk,
@@ -91,7 +101,9 @@
             }
         }
 
+
         // Remove old variables
+
         for (let i = n + 1; i <= (window.lesAantal || 0); i++) {
             delete window["vak_" + i];
             delete window["datum_" + i];
@@ -102,7 +114,9 @@
 
         window.lesAantal = n;
 
-        console.log("Magister: " + n + " lessen opgeslagen.");
+        console.log(
+            `Magister: ${n} lessons saved, ${homeworkTasks.length} with homework.`
+        );
 
         return homeworkTasks;
     }
@@ -140,10 +154,11 @@
     }
 
 
-    // Get all active tasks, including additional pages
-    async function getAllTodoistTasks() {
+    // Get all pages from a Todoist endpoint
 
-        const tasks = [];
+    async function getAllTodoistItems(path, extraParams = {}) {
+
+        const items = [];
         let cursor = null;
 
         do {
@@ -151,31 +166,132 @@
                 limit: "200"
             });
 
+            for (const [key, value] of Object.entries(extraParams)) {
+                if (value !== undefined && value !== null) {
+                    params.set(key, value);
+                }
+            }
+
             if (cursor) {
                 params.set("cursor", cursor);
             }
 
             const data = await todoistRequest(
-                `/tasks?${params}`
+                `${path}?${params.toString()}`
             );
 
-            tasks.push(...data.results);
+            if (!Array.isArray(data.results)) {
+                throw new Error(`Unexpected response from ${path}`);
+            }
 
-            cursor = data.next_cursor;
+            items.push(...data.results);
+
+            cursor = data.next_cursor || null;
 
         } while (cursor);
 
-        return tasks;
+        return items;
     }
 
 
-    // Normalize names before comparing
+    // ==========================================
+    // FIND TODOIST PROJECT, SECTION AND LABEL
+    // ==========================================
+
+    function normalizeName(name) {
+        return String(name || "")
+            .trim()
+            .toLocaleLowerCase("nl-NL");
+    }
+
+
+    async function getTodoistDestination() {
+
+        console.log("Todoist: Finding destination...");
+
+
+        // Find project
+
+        const projects = await getAllTodoistItems("/projects");
+
+        const project = projects.find(
+            p => normalizeName(p.name) ===
+                 normalizeName(TODOIST_PROJECT_NAME)
+        );
+
+        if (!project) {
+            throw new Error(
+                `Project "${TODOIST_PROJECT_NAME}" not found.`
+            );
+        }
+
+
+        // Find section inside project
+
+        const sections = await getAllTodoistItems("/sections", {
+            project_id: project.id
+        });
+
+        const section = sections.find(
+            s => normalizeName(s.name) ===
+                 normalizeName(TODOIST_SECTION_NAME)
+        );
+
+        if (!section) {
+            throw new Error(
+                `Section "${TODOIST_SECTION_NAME}" not found in "${TODOIST_PROJECT_NAME}".`
+            );
+        }
+
+
+        // Find label
+
+        const labels = await getAllTodoistItems("/labels");
+
+        // Prefer an exact name match
+        let label = labels.find(
+            l => l.name === TODOIST_LABEL_NAME
+        );
+
+        // Otherwise accept a case-insensitive match
+        if (!label) {
+            label = labels.find(
+                l => normalizeName(l.name) ===
+                     normalizeName(TODOIST_LABEL_NAME)
+            );
+        }
+
+        // Create label if it doesn't exist
+
+        if (!label) {
+            console.log("Todoist: Creating label...");
+
+            label = await todoistRequest("/labels", {
+                method: "POST",
+                body: JSON.stringify({
+                    name: TODOIST_LABEL_NAME
+                })
+            });
+        }
+
+
+        console.log("Todoist: Destination found.");
+
+        return {
+            project_id: project.id,
+            section_id: section.id,
+            label_name: label.name
+        };
+    }
+
+
+    // ==========================================
+    // DUPLICATE DETECTION
+    // ==========================================
+
     function taskKey(content, date) {
 
-        const name = String(content || "")
-            .trim()
-            .replace(/\s+/g, " ")
-            .toLocaleLowerCase("nl-NL");
+        const name = normalizeName(content);
 
         if (!name || !date) return "";
 
@@ -184,14 +300,25 @@
 
 
     // ==========================================
-    // SYNCHRONIZATION
+    // TODOIST SYNCHRONIZATION
     // ==========================================
 
     async function syncTodoist(items) {
 
-        console.log("Todoist: Checking existing tasks...");
+        console.log("Todoist: Starting synchronization...");
 
-        const existingTasks = await getAllTodoistTasks();
+        if (!items.length) return;
+
+        // Find project, section and label
+
+        const destination = await getTodoistDestination();
+
+
+        // Retrieve all active tasks
+
+        console.log("Todoist: Retrieving existing tasks...");
+
+        const existingTasks = await getAllTodoistItems("/tasks");
 
         const existing = new Set(
             existingTasks
@@ -201,6 +328,9 @@
                 .filter(Boolean)
         );
 
+
+        // Process homework
+
         let created = 0;
         let skipped = 0;
 
@@ -208,49 +338,72 @@
 
             const key = taskKey(item.content, item.date);
 
-            // Task already exists
+
+            // Skip existing tasks
+
             if (existing.has(key)) {
                 skipped++;
+
+                console.log(
+                    "Todoist: Already exists:",
+                    item.content,
+                    item.date
+                );
+
                 continue;
             }
 
+
+            // Create new task
+
             const payload = {
                 content: item.content,
-                due_date: item.date
+                description: item.description,
+
+                due_date: item.date,
+
+                project_id: destination.project_id,
+                section_id: destination.section_id,
+
+                labels: [destination.label_name]
             };
-
-            if (item.description) {
-                payload.description = item.description;
-            }
-
-            if (TODOIST_PROJECT_ID) {
-                payload.project_id = TODOIST_PROJECT_ID;
-            }
 
             await todoistRequest("/tasks", {
                 method: "POST",
                 body: JSON.stringify(payload)
             });
 
-            // Prevent duplicates within this same sync
+
+            // Register locally to prevent duplicates
+            // within this same synchronization
+
             existing.add(key);
 
             created++;
 
-            console.log("Todoist: Created:", item.content);
+            console.log(
+                "Todoist: Created:",
+                item.content,
+                item.date
+            );
         }
 
+
         console.log(
-            `Todoist: ${created} created, ${skipped} already existed.`
+            `Todoist: Finished. ${created} created, ${skipped} skipped.`
         );
     }
 
 
-    // Queue synchronizations to avoid simultaneous duplicate requests
+    // ==========================================
+    // SYNCHRONIZATION QUEUE
+    // ==========================================
+
     let syncQueue = Promise.resolve();
 
     const pendingSyncs = new Set();
     const completedSyncs = new Set();
+
 
     function scheduleTodoistSync(items) {
 
@@ -266,6 +419,8 @@
 
         const fingerprint = JSON.stringify(items);
 
+        // Prevent identical requests from running twice
+
         if (
             pendingSyncs.has(fingerprint) ||
             completedSyncs.has(fingerprint)
@@ -275,14 +430,21 @@
 
         pendingSyncs.add(fingerprint);
 
+
+        // Run synchronizations sequentially
+
         syncQueue = syncQueue.then(async () => {
 
             try {
                 await syncTodoist(items);
+
                 completedSyncs.add(fingerprint);
 
             } catch (error) {
-                console.error("Todoist synchronization failed:", error);
+                console.error(
+                    "Todoist synchronization failed:",
+                    error
+                );
 
             } finally {
                 pendingSyncs.delete(fingerprint);
@@ -291,7 +453,12 @@
     }
 
 
+    // ==========================================
+    // PROCESS MAGISTER RESPONSE
+    // ==========================================
+
     function verwerkMagister(data) {
+
         if (!data || !Array.isArray(data.Items)) return;
 
         const items = opslaan(data);
@@ -318,6 +485,7 @@
 
             resultaat
                 .then(response => {
+
                     if (!response.ok) return;
 
                     return response.clone()
@@ -325,7 +493,10 @@
                         .then(verwerkMagister);
                 })
                 .catch(error => {
-                    console.warn("Magister fetch error:", error);
+                    console.warn(
+                        "Magister fetch processing error:",
+                        error
+                    );
                 });
         }
 
@@ -340,12 +511,14 @@
     const oudeOpen = XMLHttpRequest.prototype.open;
     const oudeSend = XMLHttpRequest.prototype.send;
 
+
     XMLHttpRequest.prototype.open = function (method, url, ...args) {
 
         this.magisterUrl = url;
 
         return oudeOpen.call(this, method, url, ...args);
     };
+
 
     XMLHttpRequest.prototype.send = function (...args) {
 
@@ -361,12 +534,18 @@
                     verwerkMagister(data);
 
                 } catch (error) {
-                    console.warn("Magister XHR error:", error);
+                    console.warn(
+                        "Magister XHR processing error:",
+                        error
+                    );
                 }
             });
         }
 
         return oudeSend.apply(this, args);
     };
+
+
+    console.log("Magister -> Todoist script loaded.");
 
 })();
