@@ -276,7 +276,6 @@ function widenAfsprakenUrl(rawUrl) {
     // ==========================================
     // MAGISTER DATA
     // ==========================================
-
 function opslaan(data) {
     let n = 0;
     const homeworkTasks = [];
@@ -292,7 +291,6 @@ function opslaan(data) {
 
         const date = new Date(les.Start);
 
-        // Ignore invalid or past lessons
         if (
             isNaN(date.getTime()) ||
             date.getTime() <= now
@@ -310,34 +308,37 @@ function opslaan(data) {
 
         const huiswerk = htmlToText(les.Inhoud);
 
-        // Save original Magister variables
-
         window["vak_" + n] = vak;
 
-        window["datum_" + n] = date.toLocaleDateString("nl-NL", {
-            timeZone: "Europe/Amsterdam"
-        });
+        window["datum_" + n] = date.toLocaleDateString(
+            "nl-NL",
+            { timeZone: "Europe/Amsterdam" }
+        );
 
         window["datumISO_" + n] = isoDate;
         window["huiswerk_" + n] = huiswerk;
         window["hw_" + n] = true;
 
-      // Prepare Todoist task
+        // Prepare Todoist task
 
-if (vak && isoDate) {
-    homeworkTasks.push({
-        magisterId: String(les.Id),
-
-        content: vak,
-        description: huiswerk,
-        date: dueDateTime,
-        section: getSectionNameForSubject(vak)
-    });
-}
+        if (vak && isoDate) {
+            homeworkTasks.push({
+                magisterId: String(les.Id),
+                content: vak,
+                description: huiswerk,
+                date: dueDateTime,
+                section: getSectionNameForSubject(vak)
+            });
+        }
+    }
 
     // Remove old variables
 
-    for (let i = n + 1; i <= (window.lesAantal || 0); i++) {
+    for (
+        let i = n + 1;
+        i <= (window.lesAantal || 0);
+        i++
+    ) {
         delete window["vak_" + i];
         delete window["datum_" + i];
         delete window["datumISO_" + i];
@@ -352,7 +353,7 @@ if (vak && isoDate) {
     );
 
     return homeworkTasks;
-}    // ==========================================
+}   // ==========================================
     // TODOIST API
     // ==========================================
 
