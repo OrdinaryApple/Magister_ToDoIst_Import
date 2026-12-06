@@ -19,6 +19,7 @@
     const TODOIST_TOKEN = "c163112c914bc85c8a8ae532b23e91b5dfb70897";
 
     const TODOIST_API = "https://api.todoist.com/api/v1";
+    const UPCOMING_DAYS = 60;
 
     const TODOIST_PROJECT_NAME = "School";
     const TODOIST_LABEL_NAME = "huiswerk";
@@ -190,85 +191,152 @@
 
         return `${p.year}-${p.month}-${p.day}`;
     }
+// ==========================================
+// UPCOMING MAGISTER APPOINTMENTS
+// ==========================================
 
+function formatMagisterDateTime(date) {
+    const pad = (value, length = 2) =>
+        String(value).padStart(length, "0");
+
+    return (
+        `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+        `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` +
+        `.${pad(date.getMilliseconds(), 3)}`
+    );
+}
+
+
+function widenAfsprakenUrl(rawUrl) {
+
+    try {
+        const url = new URL(
+            String(rawUrl),
+            window.location.origin
+        );
+
+        if (!url.pathname.includes("/afspraken")) {
+            return rawUrl;
+        }
+
+        const from = new Date();
+
+        const until = new Date(from);
+        until.setDate(until.getDate() + UPCOMING_DAYS);
+
+        // Replace the original date range
+
+        url.searchParams.set(
+            "van",
+            formatMagisterDateTime(from)
+        );
+
+        url.searchParams.set(
+            "tot",
+            formatMagisterDateTime(until)
+        );
+
+        if (!url.searchParams.has("status")) {
+            url.searchParams.set("status", "1");
+        }
+
+        console.log(
+            "Magister: Requesting upcoming appointments until:",
+            formatMagisterDateTime(until)
+        );
+
+        return url.href;
+
+    } catch (error) {
+
+        console.warn(
+            "Magister: Could not extend appointments URL:",
+            error
+        );
+
+        return rawUrl;
+    }
+}
 
     // ==========================================
     // MAGISTER DATA
     // ==========================================
 
-    function opslaan(data) {
-        let n = 0;
-        const homeworkTasks = [];
+function opslaan(data) {
+    let n = 0;
+    const homeworkTasks = [];
+    const now = Date.now();
 
-        for (const les of data.Items || []) {
+    for (const les of data.Items || []) {
 
-            if (
-                !les.Vakken?.length ||
-                les.InfoType !== 1 ||
-                les.Afgerond !== false
-            ) continue;
+        if (
+            !les.Vakken?.length ||
+            les.InfoType !== 1 ||
+            les.Afgerond !== false
+        ) continue;
 
-            n++;
+        const date = new Date(les.Start);
 
-            const vak = les.Vakken
-                .map(v => v.Naam)
-                .filter(Boolean)
-                .join(", ");
+        // Ignore invalid or past lessons
+        if (
+            isNaN(date.getTime()) ||
+            date.getTime() <= now
+        ) continue;
 
-            const date = new Date(les.Start);
-            const isoDate = isoDatumAmsterdam(date);
+        n++;
 
-            const huiswerk = htmlToText(les.Inhoud);
+        const vak = les.Vakken
+            .map(v => v.Naam)
+            .filter(Boolean)
+            .join(", ");
 
-            // Save original Magister variables
+        const isoDate = isoDatumAmsterdam(date);
+        const dueDateTime = date.toISOString();
 
-            window["vak_" + n] = vak;
+        const huiswerk = htmlToText(les.Inhoud);
 
-            window["datum_" + n] = isoDate
-                ? date.toLocaleDateString("nl-NL", {
-                    timeZone: "Europe/Amsterdam"
-                })
-                : "";
+        // Save original Magister variables
 
-            window["datumISO_" + n] = isoDate;
-            window["huiswerk_" + n] = huiswerk;
-            window["hw_" + n] = true;
+        window["vak_" + n] = vak;
 
+        window["datum_" + n] = date.toLocaleDateString("nl-NL", {
+            timeZone: "Europe/Amsterdam"
+        });
 
-            // Prepare Todoist task
+        window["datumISO_" + n] = isoDate;
+        window["huiswerk_" + n] = huiswerk;
+        window["hw_" + n] = true;
 
-            if (vak && isoDate) {
-                homeworkTasks.push({
-                    content: vak,
-                    description: huiswerk,
-                    date: date.toISOString(),
-                    section: getSectionNameForSubject(vak)
-                });
-            }
+        // Prepare Todoist task
+
+        if (vak && isoDate) {
+            homeworkTasks.push({
+                content: vak,
+                description: huiswerk,
+                date: dueDateTime,
+                section: getSectionNameForSubject(vak)
+            });
         }
-
-
-        // Remove old variables
-
-        for (let i = n + 1; i <= (window.lesAantal || 0); i++) {
-            delete window["vak_" + i];
-            delete window["datum_" + i];
-            delete window["datumISO_" + i];
-            delete window["huiswerk_" + i];
-            delete window["hw_" + i];
-        }
-
-        window.lesAantal = n;
-
-        console.log(
-            `Magister: ${n} lessons saved, ${homeworkTasks.length} with homework.`
-        );
-
-        return homeworkTasks;
     }
 
+    // Remove old variables
 
-    // ==========================================
+    for (let i = n + 1; i <= (window.lesAantal || 0); i++) {
+        delete window["vak_" + i];
+        delete window["datum_" + i];
+        delete window["datumISO_" + i];
+        delete window["huiswerk_" + i];
+        delete window["hw_" + i];
+    }
+
+    window.lesAantal = n;
+
+    console.log(
+        `Magister: ${n} upcoming lessons saved, ${homeworkTasks.length} with homework.`
+    );
+
+    return homeworkTasks;
+}    // ==========================================
     // TODOIST API
     // ==========================================
 
@@ -420,13 +488,13 @@
     // ==========================================
 
     function taskKey(content, date) {
+    const name = normalizeName(content);
+    const day = String(date || "").slice(0, 10);
 
-        const name = normalizeName(content);
+    if (!name || !day) return "";
 
-        if (!name || !date) return "";
-
-        return `${name}|${date}`;
-    }
+    return `${name}|${day}`;
+}
 
 
     // ==========================================
@@ -503,20 +571,19 @@
             }
 
 
-            // Create new task
+           // Create new task
 
-            const payload = {
-                content: item.content,
-                description: item.description,
+const payload = {
+    content: item.content,
+    description: item.description,
 
-                due_datetime: new Date(item.date).toISOString(),
+    due_datetime: item.date,
 
-                project_id: destination.project_id,
-                section_id: section.id,
+    project_id: destination.project_id,
+    section_id: section.id,
 
-                labels: [destination.label_name]
-            };
-
+    labels: [destination.label_name]
+};
             await todoistRequest("/tasks", {
                 method: "POST",
                 body: JSON.stringify(payload)
@@ -620,85 +687,107 @@
     }
 
 
-    // ==========================================
-    // INTERCEPT MAGISTER FETCH
-    // ==========================================
+  // ==========================================
+// INTERCEPT MAGISTER FETCH
+// ==========================================
 
-    const oudeFetch = window.fetch;
+const oudeFetch = window.fetch;
 
-    window.fetch = function (...args) {
+window.fetch = function (...args) {
 
-        const resultaat = oudeFetch.apply(this, args);
+    const originalUrl = String(
+        args[0]?.url || args[0] || ""
+    );
 
-        const url = String(
-            args[0]?.url || args[0] || ""
-        );
+    // Extend Magister appointments request
 
-        if (url.includes("/afspraken")) {
+    if (originalUrl.includes("/afspraken")) {
 
-            resultaat
-                .then(response => {
+        const extendedUrl = widenAfsprakenUrl(originalUrl);
 
-                    if (!response.ok) return;
-
-                    return response.clone()
-                        .json()
-                        .then(verwerkMagister);
-                })
-                .catch(error => {
-                    console.warn(
-                        "Magister fetch processing error:",
-                        error
-                    );
-                });
+        if (args[0] instanceof Request) {
+            args[0] = new Request(extendedUrl, args[0]);
+        } else {
+            args[0] = extendedUrl;
         }
+    }
 
-        return resultaat;
-    };
+    const resultaat = oudeFetch.apply(this, args);
 
+    const url = String(
+        args[0]?.url || args[0] || ""
+    );
 
-    // ==========================================
-    // INTERCEPT MAGISTER XMLHttpRequest
-    // ==========================================
+    if (url.includes("/afspraken")) {
 
-    const oudeOpen = XMLHttpRequest.prototype.open;
-    const oudeSend = XMLHttpRequest.prototype.send;
+        resultaat
+            .then(response => {
 
+                if (!response.ok) return;
 
-    XMLHttpRequest.prototype.open = function (method, url, ...args) {
+                return response.clone()
+                    .json()
+                    .then(verwerkMagister);
+            })
+            .catch(error => {
 
-        this.magisterUrl = url;
-
-        return oudeOpen.call(this, method, url, ...args);
-    };
-
-
-    XMLHttpRequest.prototype.send = function (...args) {
-
-        if (this.magisterUrl?.includes("/afspraken")) {
-
-            this.addEventListener("load", () => {
-
-                try {
-                    const data = this.responseType === "json"
-                        ? this.response
-                        : JSON.parse(this.responseText);
-
-                    verwerkMagister(data);
-
-                } catch (error) {
-                    console.warn(
-                        "Magister XHR processing error:",
-                        error
-                    );
-                }
+                console.warn(
+                    "Magister fetch processing error:",
+                    error
+                );
             });
-        }
+    }
 
-        return oudeSend.apply(this, args);
-    };
+    return resultaat;
+};
 
 
-    console.log("Magister -> Todoist script loaded.");
+// ==========================================
+// INTERCEPT MAGISTER XMLHttpRequest
+// ==========================================
 
-})();
+const oudeOpen = XMLHttpRequest.prototype.open;
+const oudeSend = XMLHttpRequest.prototype.send;
+
+
+XMLHttpRequest.prototype.open = function (method, url, ...args) {
+
+    const extendedUrl = widenAfsprakenUrl(url);
+
+    this.magisterUrl = extendedUrl;
+
+    return oudeOpen.call(
+        this,
+        method,
+        extendedUrl,
+        ...args
+    );
+};
+
+
+XMLHttpRequest.prototype.send = function (...args) {
+
+    if (this.magisterUrl?.includes("/afspraken")) {
+
+        this.addEventListener("load", () => {
+
+            try {
+
+                const data = this.responseType === "json"
+                    ? this.response
+                    : JSON.parse(this.responseText);
+
+                verwerkMagister(data);
+
+            } catch (error) {
+
+                console.warn(
+                    "Magister XHR processing error:",
+                    error
+                );
+            }
+        });
+    }
+
+    return oudeSend.apply(this, args);
+};
