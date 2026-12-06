@@ -241,7 +241,7 @@
                 homeworkTasks.push({
                     content: vak,
                     description: huiswerk,
-                    date: isoDate,
+                    date: date.toISOString(),
                     section: getSectionNameForSubject(vak)
                 });
             }
@@ -509,7 +509,7 @@
                 content: item.content,
                 description: item.description,
 
-                due_date: item.date,
+                due_datetime: new Date(item.date).toISOString(),
 
                 project_id: destination.project_id,
                 section_id: section.id,
