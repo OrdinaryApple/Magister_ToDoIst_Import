@@ -16,11 +16,11 @@
     // CONFIGURATION
     // ==========================================
 
-    const TODOIST_TOKEN = "PASTE_YOUR_NEW_API_TOKEN_HERE";
+    const TODOIST_TOKEN = "c163112c914bc85c8a8ae532b23e91b5dfb70897";
 
     const TODOIST_API = "https://api.todoist.com/api/v1";
 
-    const TODOIST_PROJECT_NAME = "Persoonlijk";
+    const TODOIST_PROJECT_NAME = "School";
     const TODOIST_LABEL_NAME = "huiswerk";
 
     // Magister subject -> Todoist section
