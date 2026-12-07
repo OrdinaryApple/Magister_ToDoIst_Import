@@ -1,4 +1,3 @@
-
 // ==UserScript==
 // @name         Magister -> Todoist
 // @version      1.4
@@ -11,30 +10,14 @@
 
 (() => {
     "use strict";
-    // Only run this integration on Frencken Magister
-if (window.location.hostname !== "frencken.magister.net") {
-    console.warn("Magister sync: Not running outside Frencken.");
-    return;
-}
 
     // ==========================================
     // CONFIGURATION
     // ==========================================
-
-    const TODOIST_TOKEN = "c163112c914bc85c8a8ae532b23e91b5dfb70897";
+const UPCOMING_DAYS = 60;
+    const TODOIST_TOKEN = "YOURTOKEN";
 
     const TODOIST_API = "https://api.todoist.com/api/v1";
-    // ==========================================
-// TWO-WAY SYNCHRONIZATION SETTINGS
-// ==========================================
-
-const TWO_WAY_SYNC_DRY_RUN = true;
-
-const TODOIST_SYNC_INTERVAL_MS = 60 * 1000;
-
-const MAGISTER_TODOIST_STORAGE_KEY =
-    "magisterTodoistTaskLinks_v1";
-    const UPCOMING_DAYS = 60;
 
     const TODOIST_PROJECT_NAME = "School";
     const TODOIST_LABEL_NAME = "huiswerk";
@@ -161,12 +144,12 @@ const MAGISTER_TODOIST_STORAGE_KEY =
 
             // Preserve list items
             if (tag === "LI") {
-                return `\n• ${children.trim()}\n`;
+                return \n• ${children.trim()}\n;
             }
 
             // Preserve block element boundaries
             if (blockTags.has(tag)) {
-                return `\n${children}\n`;
+                return \n${children}\n;
             }
 
             // Inline elements remain inline
@@ -204,9 +187,10 @@ const MAGISTER_TODOIST_STORAGE_KEY =
             parts.map(x => [x.type, x.value])
         );
 
-        return `${p.year}-${p.month}-${p.day}`;
+        return ${p.year}-${p.month}-${p.day};
     }
-// ==========================================
+
+    // ==========================================
 // UPCOMING MAGISTER APPOINTMENTS
 // ==========================================
 
@@ -276,7 +260,8 @@ function widenAfsprakenUrl(rawUrl) {
     // ==========================================
     // MAGISTER DATA
     // ==========================================
-function opslaan(data) {
+
+ function opslaan(data) {
     let n = 0;
     const homeworkTasks = [];
     const now = Date.now();
@@ -291,6 +276,7 @@ function opslaan(data) {
 
         const date = new Date(les.Start);
 
+        // Ignore invalid or past lessons
         if (
             isNaN(date.getTime()) ||
             date.getTime() <= now
@@ -308,12 +294,13 @@ function opslaan(data) {
 
         const huiswerk = htmlToText(les.Inhoud);
 
+        // Save original Magister variables
+
         window["vak_" + n] = vak;
 
-        window["datum_" + n] = date.toLocaleDateString(
-            "nl-NL",
-            { timeZone: "Europe/Amsterdam" }
-        );
+        window["datum_" + n] = date.toLocaleDateString("nl-NL", {
+            timeZone: "Europe/Amsterdam"
+        });
 
         window["datumISO_" + n] = isoDate;
         window["huiswerk_" + n] = huiswerk;
@@ -323,7 +310,6 @@ function opslaan(data) {
 
         if (vak && isoDate) {
             homeworkTasks.push({
-                magisterId: String(les.Id),
                 content: vak,
                 description: huiswerk,
                 date: dueDateTime,
@@ -334,11 +320,7 @@ function opslaan(data) {
 
     // Remove old variables
 
-    for (
-        let i = n + 1;
-        i <= (window.lesAantal || 0);
-        i++
-    ) {
+    for (let i = n + 1; i <= (window.lesAantal || 0); i++) {
         delete window["vak_" + i];
         delete window["datum_" + i];
         delete window["datumISO_" + i];
@@ -353,7 +335,9 @@ function opslaan(data) {
     );
 
     return homeworkTasks;
-}   // ==========================================
+}
+
+    // ==========================================
     // TODOIST API
     // ==========================================
 
@@ -364,7 +348,7 @@ function opslaan(data) {
             {
                 ...options,
                 headers: {
-                    "Authorization": `Bearer ${TODOIST_TOKEN}`,
+                    "Authorization": Bearer ${TODOIST_TOKEN},
                     "Content-Type": "application/json",
                     ...(options.headers || {})
                 }
@@ -375,7 +359,7 @@ function opslaan(data) {
             const error = await response.text();
 
             throw new Error(
-                `Todoist API ${response.status}: ${error}`
+                Todoist API ${response.status}: ${error}
             );
         }
 
@@ -408,11 +392,11 @@ function opslaan(data) {
             }
 
             const data = await todoistRequest(
-                `${path}?${params.toString()}`
+                ${path}?${params.toString()}
             );
 
             if (!Array.isArray(data.results)) {
-                throw new Error(`Unexpected response from ${path}`);
+                throw new Error(Unexpected response from ${path});
             }
 
             items.push(...data.results);
@@ -445,10 +429,10 @@ function opslaan(data) {
 
         if (!project) {
             throw new Error(
-                `Project "${TODOIST_PROJECT_NAME}" not found.`
+                Project "${TODOIST_PROJECT_NAME}" not found.
             );
         }
-todoistProjectIdForSync = project.id;
+
 
         // Get all sections inside the project
 
@@ -504,7 +488,7 @@ todoistProjectIdForSync = project.id;
     // DUPLICATE DETECTION
     // ==========================================
 
-    function taskKey(content, date) {
+  function taskKey(content, date) {
     const name = normalizeName(content);
     const day = String(date || "").slice(0, 10);
 
@@ -512,624 +496,126 @@ todoistProjectIdForSync = project.id;
 
     return `${name}|${day}`;
 }
-    // ==========================================
-// TWO-WAY SYNCHRONIZATION DATA
-// ==========================================
 
-let magisterTodoistLinks = {};
-
-try {
-    magisterTodoistLinks = JSON.parse(
-        localStorage.getItem(MAGISTER_TODOIST_STORAGE_KEY) || "{}"
-    );
-} catch (error) {
-    console.warn("Could not load synchronization mappings.", error);
-}
-
-const magisterAppointments = new Map();
-
-let magisterPersonId = null;
-let magisterBearerToken = null;
-let todoistProjectIdForSync = null;
-
-const todoistOriginatedMagisterUpdates = new Set();
-const recentMagisterChanges = new Map();
-
-let todoistSyncRunning = false;
-
-
-// Save the connection between Magister and Todoist
-
-function saveMagisterTodoistLink(magisterId, todoistId) {
-
-    if (!magisterId || !todoistId) return;
-
-    magisterTodoistLinks[String(magisterId)] = String(todoistId);
-
-    localStorage.setItem(
-        MAGISTER_TODOIST_STORAGE_KEY,
-        JSON.stringify(magisterTodoistLinks)
-    );
-}
-
-
-// Retrieve the Todoist ID belonging to a Magister appointment
-
-function getTodoistIdForMagister(magisterId) {
-
-    return magisterTodoistLinks[String(magisterId)] || null;
-}
-
-
-// Cache Magister appointments received from the API
-
-function cacheMagisterAppointments(data, sourceUrl) {
-
-    const personMatch = String(sourceUrl || "").match(
-        /\/api\/personen\/([^/]+)\/afspraken(?:\?|$)/
-    );
-
-    if (personMatch) {
-        magisterPersonId = personMatch[1];
-    }
-
-    for (const appointment of data.Items || []) {
-
-        if (
-            appointment.Id == null ||
-            appointment.InfoType !== 1 ||
-            !appointment.Vakken?.length
-        ) continue;
-
-        magisterAppointments.set(
-            String(appointment.Id),
-            appointment
-        );
-    }
-}
-
-
-// Check whether an existing Todoist task is the same homework
-
-function todoistTaskMatchesHomework(task, item) {
-
-    // Subject must match
-    if (
-        normalizeName(task.content) !== normalizeName(item.content)
-    ) {
-        return false;
-    }
-
-    if (!task.due) return false;
-
-    // Compare exact lesson start time, allowing 1 minute tolerance
-    if (task.due.datetime) {
-
-        const taskTime = new Date(task.due.datetime).getTime();
-        const magisterTime = new Date(item.date).getTime();
-
-        return (
-            Number.isFinite(taskTime) &&
-            Number.isFinite(magisterTime) &&
-            Math.abs(taskTime - magisterTime) < 60000
-        );
-    }
-
-    // Handle date-only deadlines
-    if (task.due.date) {
-
-        const magisterDate = isoDatumAmsterdam(
-            new Date(item.date)
-        );
-
-        return task.due.date === magisterDate;
-    }
-
-    return false;
-}
 
     // ==========================================
     // TODOIST SYNCHRONIZATION
     // ==========================================
 
- async function syncTodoist(items) {
+    async function syncTodoist(items) {
 
-    console.log("Todoist: Starting synchronization...");
+        console.log("Todoist: Starting synchronization...");
 
-    if (!items.length) return;
+        if (!items.length) return;
 
-    const destination = await getTodoistDestination();
 
-    console.log("Todoist: Retrieving existing tasks...");
+        // Find project, sections and label
 
-    const existingTasks = await getAllTodoistItems("/tasks");
+        const destination = await getTodoistDestination();
 
-    // Also check recently completed tasks
-    let completedTasks = [];
 
-    try {
-        completedTasks = await getCompletedTodoistTasks(
-            destination.project_id
+        // Retrieve all active tasks
+
+        console.log("Todoist: Retrieving existing tasks...");
+
+        const existingTasks = await getAllTodoistItems("/tasks");
+
+        const existing = new Set(
+            existingTasks
+                .map(task =>
+                    taskKey(task.content, task.due?.date)
+                )
+                .filter(Boolean)
         );
-    } catch (error) {
-        console.warn(
-            "Todoist: Could not retrieve completed tasks:",
-            error
-        );
-    }
 
-    const existing = [
-        ...existingTasks,
-        ...completedTasks
-    ];
 
-    let created = 0;
-    let skipped = 0;
+        // Process homework
 
-    for (const item of items) {
+        let created = 0;
+        let skipped = 0;
 
-        // Check whether this Magister assignment is already linked
+        for (const item of items) {
 
-const mappedTodoistId = getTodoistIdForMagister(
-    item.magisterId
-);
+            const key = taskKey(item.content, item.date);
 
-if (
-    mappedTodoistId &&
-    existing.some(task =>
-        String(task.id) === String(mappedTodoistId)
-    )
-) {
 
-    skipped++;
+            // Skip existing tasks
 
-    console.log(
-        "Todoist: Already linked:",
-        item.content,
-        item.magisterId
-    );
+            if (existing.has(key)) {
+                skipped++;
 
-    continue;
-}
-
-// Find an existing matching task
-
-const matches = existing.filter(task =>
-    todoistTaskMatchesHomework(task, item)
-);
-
-        if (matches.length > 0) {
-
-            // Only establish a mapping when the match is unambiguous
-
-            if (
-                matches.length === 1 &&
-                item.magisterId
-            ) {
-                saveMagisterTodoistLink(
-                    item.magisterId,
-                    matches[0].id
+                console.log(
+                    "Todoist: Already exists:",
+                    item.content,
+                    item.date
                 );
+
+                continue;
             }
 
-            skipped++;
+
+            // Find the correct section for this subject
+
+            const section = destination.sections.get(
+                normalizeName(item.section)
+            );
+
+            if (!section) {
+                skipped++;
+
+                console.error(
+                    Todoist: Section "${item.section}" not found. Skipping:,
+                    item.content
+                );
+
+                continue;
+            }
+
+
+            // Create new task
+
+            const payload = {
+    content: item.content,
+    description: item.description,
+
+    due_datetime: item.date,
+
+    project_id: destination.project_id,
+    section_id: section.id,
+
+    labels: [destination.label_name]
+};
+
+            await todoistRequest("/tasks", {
+                method: "POST",
+                body: JSON.stringify(payload)
+            });
+
+
+            // Register locally to prevent duplicates
+            // within this same synchronization
+
+            existing.add(key);
+
+            created++;
 
             console.log(
-                "Todoist: Already exists:",
+                "Todoist: Created:",
                 item.content,
+                "| Section:",
+                item.section,
+                "| Date:",
                 item.date
             );
-
-            continue;
         }
 
-        // Find the correct section
-
-        const section = destination.sections.get(
-            normalizeName(item.section)
-        );
-
-        if (!section) {
-
-            skipped++;
-
-            console.error(
-                `Todoist: Section "${item.section}" not found.`
-            );
-
-            continue;
-        }
-
-        // Create the task
-
-        const payload = {
-            content: item.content,
-            description: item.description,
-
-            due_datetime: item.date,
-
-            project_id: destination.project_id,
-            section_id: section.id,
-
-            labels: [destination.label_name]
-        };
-
-        const createdTask = await todoistRequest("/tasks", {
-            method: "POST",
-            body: JSON.stringify(payload)
-        });
-
-        // Store the permanent connection
-
-        if (createdTask?.id && item.magisterId) {
-
-            saveMagisterTodoistLink(
-                item.magisterId,
-                createdTask.id
-            );
-
-        }
-
-        existing.push(createdTask);
-
-        created++;
 
         console.log(
-            "Todoist: Created:",
-            item.content,
-            "| Magister ID:",
-            item.magisterId,
-            "| Todoist ID:",
-            createdTask.id
+            Todoist: Finished. ${created} created, ${skipped} skipped.
         );
     }
 
-    console.log(
-        `Todoist: Finished. ${created} created, ${skipped} skipped.`
-    );
-}
-// ==========================================
-// COMPLETED TODOIST TASKS
-// ==========================================
 
-async function getCompletedTodoistTasks(projectId) {
-
-    const since = new Date(
-        Date.now() - 89 * 24 * 60 * 60 * 1000
-    ).toISOString();
-
-    const until = new Date(
-        Date.now() + 60 * 1000
-    ).toISOString();
-
-    const tasks = [];
-    let cursor = null;
-
-    do {
-
-        const params = new URLSearchParams({
-            since,
-            until,
-            project_id: String(projectId),
-            limit: "200"
-        });
-
-        if (cursor) {
-            params.set("cursor", cursor);
-        }
-
-        const data = await todoistRequest(
-            `/tasks/completed/by_completion_date?${params}`
-        );
-
-        if (!Array.isArray(data.items)) {
-            throw new Error(
-                "Unexpected Todoist completed-task response."
-            );
-        }
-
-        tasks.push(...data.items);
-
-        cursor = data.next_cursor || null;
-
-    } while (cursor);
-
-    return tasks;
-}
-
-
-// ==========================================
-// MAGISTER -> TODOIST
-// ==========================================
-
-async function syncMagisterCompletionToTodoist(
-    magisterId,
-    completed
-) {
-
-    const todoistId = getTodoistIdForMagister(magisterId);
-
-    if (!todoistId) {
-
-        console.warn(
-            "Two-way sync: No Todoist mapping for Magister:",
-            magisterId
-        );
-
-        return;
-    }
-
-    if (TWO_WAY_SYNC_DRY_RUN) {
-
-        console.log(
-            `[DRY RUN] Would set Todoist task ${todoistId} to completed=${completed}`
-        );
-
-        return;
-    }
-
-    const encodedId = encodeURIComponent(todoistId);
-
-    let isActive = false;
-
-    try {
-
-        // GET /tasks/{id} only returns active tasks
-
-        await todoistRequest(`/tasks/${encodedId}`);
-
-        isActive = true;
-
-    } catch (error) {
-
-        if (!String(error.message).includes("API 404")) {
-            throw error;
-        }
-
-        isActive = false;
-    }
-
-    if (completed && isActive) {
-
-        await todoistRequest(
-            `/tasks/${encodedId}/close`,
-            { method: "POST" }
-        );
-
-        console.log(
-            "Two-way sync: Todoist task completed:",
-            todoistId
-        );
-
-    } else if (!completed && !isActive) {
-
-        await todoistRequest(
-            `/tasks/${encodedId}/reopen`,
-            { method: "POST" }
-        );
-
-        console.log(
-            "Two-way sync: Todoist task reopened:",
-            todoistId
-        );
-    }
-
-    recentMagisterChanges.set(
-        String(magisterId),
-        Date.now()
-    );
-}
-
-
-// ==========================================
-// TODOIST -> MAGISTER
-// ==========================================
-
-async function syncMagisterCompletionFromTodoist(
-    magisterId,
-    completed
-) {
-
-    const id = String(magisterId);
-
-    const appointment = magisterAppointments.get(id);
-
-    if (!appointment) {
-
-        console.warn(
-            "Two-way sync: Magister appointment not cached:",
-            id
-        );
-
-        return;
-    }
-
-    if (Boolean(appointment.Afgerond) === completed) {
-        return;
-    }
-
-    // Test mode: do not modify Magister
-
-    if (TWO_WAY_SYNC_DRY_RUN) {
-
-        console.log(
-            `[DRY RUN] Would set Magister appointment ${id} to Afgerond=${completed}`
-        );
-
-        return;
-    }
-
-    if (!magisterPersonId || !magisterBearerToken) {
-
-        console.warn(
-            "Two-way sync: Magister authentication is unavailable."
-        );
-
-        return;
-    }
-
-    // Copy the complete appointment object
-
-    const payload = JSON.parse(
-        JSON.stringify(appointment)
-    );
-
-    payload.Afgerond = completed;
-
-    delete payload.$promise;
-    delete payload.$resolved;
-
-    // Prevent this PUT from triggering a reverse sync
-
-    todoistOriginatedMagisterUpdates.add(id);
-
-    try {
-
-        const url =
-            `${window.location.origin}/api/personen/` +
-            `${encodeURIComponent(magisterPersonId)}/afspraken/` +
-            `${encodeURIComponent(id)}`;
-
-        const response = await window.fetch(url, {
-
-            method: "PUT",
-
-            credentials: "same-origin",
-
-            headers: {
-                "Authorization": magisterBearerToken,
-                "Accept": "application/json, text/plain, */*",
-                "Content-Type": "application/json;charset=utf-8"
-            },
-
-            body: JSON.stringify(payload)
-        });
-
-        if (!response.ok) {
-
-            throw new Error(
-                `Magister API ${response.status}: ${await response.text()}`
-            );
-        }
-
-        // Update the local cache
-
-        appointment.Afgerond = completed;
-
-        recentMagisterChanges.set(id, Date.now());
-
-        console.log(
-            "Two-way sync: Magister updated:",
-            id,
-            "| Afgerond:",
-            completed
-        );
-
-    } finally {
-
-        // Safety cleanup in case the request fails
-
-        setTimeout(() => {
-            todoistOriginatedMagisterUpdates.delete(id);
-        }, 5000);
-    }
-}
-
-
-// ==========================================
-// PERIODIC TODOIST -> MAGISTER SYNC
-// ==========================================
-
-async function syncTodoistToMagister() {
-
-    if (todoistSyncRunning) return;
-
-    if (
-        !Object.keys(magisterTodoistLinks).length ||
-        !magisterPersonId ||
-        !magisterAppointments.size
-    ) {
-        return;
-    }
-
-    todoistSyncRunning = true;
-
-    try {
-
-        const projectId =
-            todoistProjectIdForSync ||
-            (await getTodoistDestination()).project_id;
-
-        // Retrieve active tasks
-
-        const activeTasks = await getAllTodoistItems(
-            "/tasks",
-            { project_id: projectId }
-        );
-
-        // Retrieve completed tasks
-
-        const completedTasks = await getCompletedTodoistTasks(
-            projectId
-        );
-
-        const activeIds = new Set(
-            activeTasks.map(task => String(task.id))
-        );
-
-        const completedIds = new Set(
-            completedTasks.map(task => String(task.id))
-        );
-
-        // Synchronize every linked homework assignment
-
-        for (const [magisterId, todoistId] of
-            Object.entries(magisterTodoistLinks)) {
-
-            // Allow recent manual Magister changes to settle
-
-            const recentChange =
-                recentMagisterChanges.get(magisterId) || 0;
-
-            if (Date.now() - recentChange < 15000) {
-                continue;
-            }
-
-            let desiredStatus = null;
-
-            if (activeIds.has(String(todoistId))) {
-
-                desiredStatus = false;
-
-            } else if (completedIds.has(String(todoistId))) {
-
-                desiredStatus = true;
-            }
-
-            // Ignore deleted or unavailable Todoist tasks
-
-            if (desiredStatus === null) {
-                continue;
-            }
-
-            await syncMagisterCompletionFromTodoist(
-                magisterId,
-                desiredStatus
-            );
-        }
-
-    } catch (error) {
-
-        console.error(
-            "Todoist -> Magister synchronization failed:",
-            error
-        );
-
-    } finally {
-
-        todoistSyncRunning = false;
-    }
-}
     // ==========================================
     // SYNCHRONIZATION QUEUE
     // ==========================================
@@ -1193,116 +679,17 @@ async function syncTodoistToMagister() {
     // PROCESS MAGISTER RESPONSE
     // ==========================================
 
-  function verwerkMagister(data, sourceUrl) {
+    function verwerkMagister(data) {
 
-    if (!data || !Array.isArray(data.Items)) return;
+        if (!data || !Array.isArray(data.Items)) return;
 
-    // Save full appointment data for two-way synchronization
-    cacheMagisterAppointments(data, sourceUrl);
+        const items = opslaan(data);
 
-    const items = opslaan(data);
-
-    scheduleTodoistSync(items);
-}
-
-
-// ==========================================
-// MAGISTER REQUEST HELPERS
-// ==========================================
-
-function isAfsprakenCollectionUrl(url) {
-
-    return /\/api\/personen\/[^/]+\/afspraken\/?(?:\?.*)?$/
-        .test(String(url));
-}
-
-
-function captureMagisterAuthorization(headers) {
-
-    try {
-
-        if (!headers) return;
-
-        const parsedHeaders = new Headers(headers);
-
-        const authorization = parsedHeaders.get("Authorization");
-
-        if (authorization) {
-            // Keep the current token in memory only
-            magisterBearerToken = authorization;
-        }
-
-    } catch (error) {
-        // Ignore unavailable headers
-    }
-}
-
-
-function handleMagisterPutSuccess(url, rawBody) {
-
-    const match = String(url).match(
-        /\/api\/personen\/([^/]+)\/afspraken\/(\d+)/
-    );
-
-    if (!match) return;
-
-    const personId = match[1];
-    const magisterId = String(match[2]);
-
-    magisterPersonId = personId;
-
-    // Ignore updates initiated by Todoist
-    if (todoistOriginatedMagisterUpdates.has(magisterId)) {
-
-        todoistOriginatedMagisterUpdates.delete(magisterId);
-        return;
+        scheduleTodoistSync(items);
     }
 
-    try {
 
-        const appointment = typeof rawBody === "string"
-            ? JSON.parse(rawBody)
-            : rawBody;
-
-        if (
-            !appointment ||
-            typeof appointment.Afgerond !== "boolean"
-        ) {
-            return;
-        }
-
-        // Update local cache
-
-        const cached = magisterAppointments.get(magisterId);
-
-        if (cached) {
-            cached.Afgerond = appointment.Afgerond;
-        }
-
-        // Synchronize with Todoist
-
-        syncMagisterCompletionToTodoist(
-            magisterId,
-            appointment.Afgerond
-        ).catch(error => {
-
-            console.error(
-                "Magister -> Todoist completion sync failed:",
-                error
-            );
-        });
-
-    } catch (error) {
-
-        console.warn(
-            "Could not process Magister completion:",
-            error
-        );
-    }
-}
-
-
-// ==========================================
+  // ==========================================
 // INTERCEPT MAGISTER FETCH
 // ==========================================
 
@@ -1310,58 +697,30 @@ const oudeFetch = window.fetch;
 
 window.fetch = function (...args) {
 
-    const request = args[0] instanceof Request
-        ? args[0]
-        : null;
-
-    let url = String(
-        request?.url || args[0] || ""
+    const originalUrl = String(
+        args[0]?.url || args[0] || ""
     );
 
-    const method = String(
-        args[1]?.method || request?.method || "GET"
-    ).toUpperCase();
+    // Extend Magister appointments request
 
-    // Capture authentication from normal Magister requests
+    if (originalUrl.includes("/afspraken")) {
 
-    captureMagisterAuthorization(request?.headers);
-    captureMagisterAuthorization(args[1]?.headers);
+        const extendedUrl = widenAfsprakenUrl(originalUrl);
 
-    // Keep a copy of the PUT body
-
-    const bodyPromise = method === "PUT"
-        ? Promise.resolve(
-            args[1]?.body ??
-            (request ? request.clone().text() : null)
-        )
-        : Promise.resolve(null);
-
-    // Extend only the appointments collection request
-
-    if (
-        method === "GET" &&
-        isAfsprakenCollectionUrl(url)
-    ) {
-
-        const extendedUrl = widenAfsprakenUrl(url);
-
-        if (request) {
-            args[0] = new Request(extendedUrl, request);
+        if (args[0] instanceof Request) {
+            args[0] = new Request(extendedUrl, args[0]);
         } else {
             args[0] = extendedUrl;
         }
-
-        url = extendedUrl;
     }
 
     const resultaat = oudeFetch.apply(this, args);
 
-    // Process appointments
+    const url = String(
+        args[0]?.url || args[0] || ""
+    );
 
-    if (
-        method === "GET" &&
-        isAfsprakenCollectionUrl(url)
-    ) {
+    if (url.includes("/afspraken")) {
 
         resultaat
             .then(response => {
@@ -1370,38 +729,12 @@ window.fetch = function (...args) {
 
                 return response.clone()
                     .json()
-                    .then(data => verwerkMagister(data, url));
+                    .then(verwerkMagister);
             })
             .catch(error => {
 
                 console.warn(
                     "Magister fetch processing error:",
-                    error
-                );
-            });
-    }
-
-    // Process completion changes
-
-    if (
-        method === "PUT" &&
-        /\/api\/personen\/[^/]+\/afspraken\/\d+/.test(url)
-    ) {
-
-        resultaat
-            .then(response => {
-
-                if (!response.ok) return;
-
-                return bodyPromise.then(body => {
-
-                    handleMagisterPutSuccess(url, body);
-                });
-            })
-            .catch(error => {
-
-                console.warn(
-                    "Magister PUT processing error:",
                     error
                 );
             });
@@ -1417,84 +750,28 @@ window.fetch = function (...args) {
 
 const oudeOpen = XMLHttpRequest.prototype.open;
 const oudeSend = XMLHttpRequest.prototype.send;
-const oudeSetRequestHeader =
-    XMLHttpRequest.prototype.setRequestHeader;
 
 
-// Capture Magister authorization header
+XMLHttpRequest.prototype.open = function (method, url, ...args) {
 
-XMLHttpRequest.prototype.setRequestHeader = function (
-    name,
-    value
-) {
+    const extendedUrl = widenAfsprakenUrl(url);
 
-    if (String(name).toLowerCase() === "authorization") {
-
-        magisterBearerToken = String(value);
-    }
-
-    return oudeSetRequestHeader.call(
-        this,
-        name,
-        value
-    );
-};
-
-
-// Intercept requests
-
-XMLHttpRequest.prototype.open = function (
-    method,
-    url,
-    ...args
-) {
-
-    this.magisterMethod = String(method).toUpperCase();
-
-    let targetUrl = new URL(
-        String(url),
-        window.location.origin
-    ).href;
-
-    if (
-        this.magisterMethod === "GET" &&
-        isAfsprakenCollectionUrl(targetUrl)
-    ) {
-
-        targetUrl = widenAfsprakenUrl(targetUrl);
-    }
-
-    this.magisterUrl = targetUrl;
+    this.magisterUrl = extendedUrl;
 
     return oudeOpen.call(
         this,
         method,
-        targetUrl,
+        extendedUrl,
         ...args
     );
 };
 
 
-// Process responses
-
 XMLHttpRequest.prototype.send = function (...args) {
 
-    const method = this.magisterMethod;
-    const url = this.magisterUrl;
-    const requestBody = args[0];
-
-    // GET appointments
-
-    if (
-        method === "GET" &&
-        isAfsprakenCollectionUrl(url)
-    ) {
+    if (this.magisterUrl?.includes("/afspraken")) {
 
         this.addEventListener("load", () => {
-
-            if (this.status < 200 || this.status >= 300) {
-                return;
-            }
 
             try {
 
@@ -1502,7 +779,7 @@ XMLHttpRequest.prototype.send = function (...args) {
                     ? this.response
                     : JSON.parse(this.responseText);
 
-                verwerkMagister(data, url);
+                verwerkMagister(data);
 
             } catch (error) {
 
@@ -1514,42 +791,7 @@ XMLHttpRequest.prototype.send = function (...args) {
         });
     }
 
-    // PUT completion changes
-
-    if (
-        method === "PUT" &&
-        /\/api\/personen\/[^/]+\/afspraken\/\d+/.test(url)
-    ) {
-
-        this.addEventListener("load", () => {
-
-            if (this.status < 200 || this.status >= 300) {
-                return;
-            }
-
-            handleMagisterPutSuccess(
-                url,
-                requestBody
-            );
-        });
-    }
-
     return oudeSend.apply(this, args);
 };
-// ==========================================
-// START TWO-WAY SYNCHRONIZATION
-// ==========================================
-
-setTimeout(() => {
-    syncTodoistToMagister();
-}, 10000);
-
-setInterval(() => {
-    syncTodoistToMagister();
-}, TODOIST_SYNC_INTERVAL_MS);
-
-
-console.log("Magister -> Todoist script loaded.");
 
 })();
-};
