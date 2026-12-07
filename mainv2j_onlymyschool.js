@@ -15,7 +15,7 @@
     // CONFIGURATION
     // ==========================================
 const UPCOMING_DAYS = 60;
-    const TODOIST_TOKEN = "YOURTOKEN";
+    const TODOIST_TOKEN = "PASTE_YOUR_NEW_TODOIST_TOKEN_HERE";
 
     const TODOIST_API = "https://api.todoist.com/api/v1";
 
@@ -144,12 +144,12 @@ const UPCOMING_DAYS = 60;
 
             // Preserve list items
             if (tag === "LI") {
-                return \n• ${children.trim()}\n;
+                return `\n• ${children.trim()}\n`;
             }
 
             // Preserve block element boundaries
             if (blockTags.has(tag)) {
-                return \n${children}\n;
+                return `\n${children}\n`;
             }
 
             // Inline elements remain inline
@@ -187,7 +187,7 @@ const UPCOMING_DAYS = 60;
             parts.map(x => [x.type, x.value])
         );
 
-        return ${p.year}-${p.month}-${p.day};
+        return `${p.year}-${p.month}-${p.day}`;
     }
 
     // ==========================================
@@ -348,7 +348,7 @@ function widenAfsprakenUrl(rawUrl) {
             {
                 ...options,
                 headers: {
-                    "Authorization": Bearer ${TODOIST_TOKEN},
+                    "Authorization": `Bearer ${TODOIST_TOKEN}`,
                     "Content-Type": "application/json",
                     ...(options.headers || {})
                 }
@@ -359,7 +359,7 @@ function widenAfsprakenUrl(rawUrl) {
             const error = await response.text();
 
             throw new Error(
-                Todoist API ${response.status}: ${error}
+                `Todoist API ${response.status}: ${error}`
             );
         }
 
@@ -392,11 +392,11 @@ function widenAfsprakenUrl(rawUrl) {
             }
 
             const data = await todoistRequest(
-                ${path}?${params.toString()}
+                `${path}?${params.toString()}`
             );
 
             if (!Array.isArray(data.results)) {
-                throw new Error(Unexpected response from ${path});
+                throw new Error(`Unexpected response from ${path}`);
             }
 
             items.push(...data.results);
@@ -429,7 +429,7 @@ function widenAfsprakenUrl(rawUrl) {
 
         if (!project) {
             throw new Error(
-                Project "${TODOIST_PROJECT_NAME}" not found.
+                `Project "${TODOIST_PROJECT_NAME}" not found.`
             );
         }
 
@@ -488,13 +488,14 @@ function widenAfsprakenUrl(rawUrl) {
     // DUPLICATE DETECTION
     // ==========================================
 
-  function taskKey(content, date) {
+  function taskKey(content, date, description = "") {
     const name = normalizeName(content);
     const day = String(date || "").slice(0, 10);
+    const details = normalizeName(description).replace(/\s+/g, " ");
 
     if (!name || !day) return "";
 
-    return `${name}|${day}`;
+    return `${name}|${day}|${details}`;
 }
 
 
@@ -523,7 +524,7 @@ function widenAfsprakenUrl(rawUrl) {
         const existing = new Set(
             existingTasks
                 .map(task =>
-                    taskKey(task.content, task.due?.date)
+                    taskKey(task.content, task.due?.date, task.description)
                 )
                 .filter(Boolean)
         );
@@ -536,7 +537,7 @@ function widenAfsprakenUrl(rawUrl) {
 
         for (const item of items) {
 
-            const key = taskKey(item.content, item.date);
+            const key = taskKey(item.content, item.date, item.description);
 
 
             // Skip existing tasks
@@ -564,7 +565,7 @@ function widenAfsprakenUrl(rawUrl) {
                 skipped++;
 
                 console.error(
-                    Todoist: Section "${item.section}" not found. Skipping:,
+                    `Todoist: Section "${item.section}" not found. Skipping:`,
                     item.content
                 );
 
@@ -611,7 +612,7 @@ function widenAfsprakenUrl(rawUrl) {
 
 
         console.log(
-            Todoist: Finished. ${created} created, ${skipped} skipped.
+            `Todoist: Finished. ${created} created, ${skipped} skipped.`
         );
     }
 
@@ -632,7 +633,7 @@ function widenAfsprakenUrl(rawUrl) {
 
         if (
             !TODOIST_TOKEN ||
-            TODOIST_TOKEN === "PASTE_YOUR_NEW_API_TOKEN_HERE"
+            TODOIST_TOKEN === "PASTE_YOUR_NEW_TODOIST_TOKEN_HERE"
         ) {
             console.warn("Todoist: API token not configured.");
             return;
